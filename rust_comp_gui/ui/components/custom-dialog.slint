@@ -1,0 +1,69 @@
+import { Button, ScrollView } from "std-widgets.slint";
+
+export component CustomDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+    in property <string> dialog-type: "info"; // "info", "success", "error", "warning"
+    in property <bool> show-cancel: false;
+    callback accepted();
+    callback rejected();
+
+    width: 100%;
+    height: 100%;
+    background: #00000080;
+
+    TouchArea {
+        // Captura los clics fuera del cuadro
+    }
+
+    Rectangle {
+        width: 500px;
+        height: 280px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        background: root.dialog-type == "success" ? #2e7d32 :
+                    root.dialog-type == "error" ? #c62828 :
+                    root.dialog-type == "warning" ? #f57f17 : #ffffff;
+        border-radius: 8px;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000080;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: root.title;
+                font-size: 20px;
+                font-weight: 700;
+                color: root.dialog-type == "info" ? #222222 : #ffffff;
+            }
+
+            ScrollView {
+                height: 150px;
+                Text {
+                    text: root.message;
+                    font-size: 14px;
+                    color: root.dialog-type == "info" ? #555555 : #ffffff;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+
+                if root.show-cancel : Button {
+                    text: "Cancelar";
+                    clicked => { root.rejected(); }
+                }
+
+                Button {
+                    text: root.dialog-type == "warning" ? "Continuar" : "Aceptar";
+                    clicked => { root.accepted(); }
+                }
+            }
+        }
+    }
+}

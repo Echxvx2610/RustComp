@@ -1,0 +1,156 @@
+import { CustomTab } from "components/custom-tab.slint";
+import { CustomDialog } from "components/custom-dialog.slint";
+import { FlexaView } from "views/flexa-view.slint";
+import { NeximView } from "views/nexim-view.slint";
+import { BomView } from "views/bom-view.slint";
+
+export component AppWindow inherits Window {
+    title: "Comparador PCBA";
+    icon: @image-url("ico.png");
+    width: 700px;
+    height: 400px;
+    background: #d1d1d1;
+
+    // ── Estado de navegación ──────────────────────────────────────────────
+    property <int> active-tab: 0;
+
+    // ── Estado del tab Flexa (las propiedades viven aquí, no en el if) ────
+    in-out property <string> flexa-bom-path: "";
+    in-out property <string> flexa-plmt-path: "";
+    in-out property <string> flexa-status: "";
+    in-out property <string> flexa-result-state: "none";
+
+    // ── Estado del Dialog global ──────────────────────────────────────────
+    in-out property <bool> dialog-visible: false;
+    in-out property <string> dialog-title: "";
+    in-out property <string> dialog-message: "";
+    in-out property <string> dialog-type: "info"; // "info", "success", "error", "warning"
+    in-out property <bool> dialog-show-cancel: false;
+
+    // Callbacks del dialog
+    callback dialog-accepted();
+    callback dialog-rejected();
+
+    // ── Callbacks expuestos a Rust ─────────────────────────────────────────
+    callback flexa-request-bom();
+    callback flexa-request-plmt();
+    callback flexa-bom-dropped(url: DropEvent);
+    callback flexa-plmt-dropped(url: DropEvent);
+    callback flexa-run-comparacion();
+    callback flexa-reset();
+
+    // ── Menú ──────────────────────────────────────────────────────────────
+    MenuBar {
+        Menu {
+            title: @tr("Reportes");
+            MenuItem {
+                title: @tr("Guardar Device PDF");
+                activated => { file-save(); }
+                shortcut: @keys(Control + G);
+            }
+
+            MenuItem {
+                title: @tr("Imprimir Device");
+                activated => { file-print(); }
+                shortcut: @keys(Control + P);
+            }
+        }
+
+        Menu {
+            title: @tr("Herramientas");
+            MenuItem {
+                title: @tr("Ensamble supercargado");
+            }
+
+            MenuItem {
+                title: @tr("Ensamble a una maquina");
+            }
+        }
+
+        Menu {
+            title: @tr("Actividad");
+            MenuItem {
+                title: @tr("Ver registros");
+            }
+        }
+    }
+
+    callback file-save();
+    file-save => {
+        dialog-title = "Función en desarrollo";
+        dialog-message = "Esta función todavía se encuentra en desarrollo.";
+        dialog-type = "info";
+        dialog-show-cancel = false;
+        dialog-visible = true;
+    }
+    callback file-print();
+    file-print => {
+        dialog-title = "Función en desarrollo";
+        dialog-message = "Esta función todavía se encuentra en desarrollo.";
+        dialog-type = "info";
+        dialog-show-cancel = false;
+        dialog-visible = true;
+    }
+    callback tools-supercharged-assembly();
+    callback tools-machine-assembly();
+    callback activity-view-logs();
+
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            height: 40px;
+            CustomTab {
+                text: "Flexa";
+                active: root.active-tab == 0;
+                clicked => { root.active-tab = 0; }
+            }
+
+            CustomTab {
+                text: "Nexim";
+                active: root.active-tab == 1;
+                clicked => { root.active-tab = 1; }
+            }
+
+            CustomTab {
+                text: "Bom";
+                active: root.active-tab == 2;
+                clicked => { root.active-tab = 2; }
+            }
+        }
+
+        Rectangle {
+            // Las propiedades se pasan por binding; los callbacks se reenvían
+            // aquí dentro (no desde fuera del bloque if)
+            if active-tab == 0: FlexaView {
+                bom-path <=> root.flexa-bom-path;
+                plmt-path <=> root.flexa-plmt-path;
+                status-message <=> root.flexa-status;
+                result-state <=> root.flexa-result-state;
+                request-bom => { root.flexa-request-bom(); }
+                request-plmt => { root.flexa-request-plmt(); }
+                run-comparacion => { root.flexa-run-comparacion(); }
+                bom-dropped(event) => { root.flexa-bom-dropped(event); }
+                plmt-dropped(event) => { root.flexa-plmt-dropped(event); }
+                reset => { root.flexa-reset(); }
+            }
+        }
+
+        if active-tab == 1: NeximView { }
+        if active-tab == 2: BomView { }
+    }
+
+    if root.dialog-visible: CustomDialog {
+        title: root.dialog-title;
+        message: root.dialog-message;
+        dialog-type: root.dialog-type;
+        show-cancel: root.dialog-show-cancel;
+        accepted => {
+            root.dialog-visible = false;
+            root.dialog-accepted();
+        }
+        rejected => {
+            root.dialog-visible = false;
+            root.dialog-rejected();
+        }
+    }
+}

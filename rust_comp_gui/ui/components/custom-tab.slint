@@ -1,0 +1,21 @@
+export component CustomTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+
+    height: 40px;
+    background: active ? #f26464 : #696565;
+
+    Text {
+        text: root.text;
+        color: active ? white : #fbfbfb;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}

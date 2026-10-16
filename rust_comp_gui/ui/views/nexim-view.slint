@@ -1,0 +1,114 @@
+import { Button, HorizontalBox, LineEdit } from "std-widgets.slint";
+import { FileDropField } from "../components/file-dropped.slint";
+
+export component NeximView inherits Rectangle {
+    background: #e9e9e9;
+
+    // ── Propiedades de estado ──────────────────────────────────────────────
+    in-out property <string> bom-path: "";
+    in-out property <string> nexim-path: "";
+    in-out property <string> status-message: "";
+    // "none" | "ok" | "error" | "loading"
+    in-out property <string> result-state: "none";
+
+    // ── Callbacks hacia Rust ───────────────────────────────────────────────
+    callback request-bom();
+    callback request-nexim();
+    callback run-comparacion();
+    callback bom-dropped(event: DropEvent);
+    callback nexim-dropped(event: DropEvent);
+    callback reset();
+
+    VerticalLayout {
+        spacing: 20px;
+
+        // Logo
+        HorizontalLayout {
+            padding-left: 30px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            Image {
+                width: 28%;
+                height: 60px;
+                source: @image-url("../logo.png");
+                image-fit: contain;
+            }
+        }
+
+        HorizontalBox {
+            padding-right: 20px;
+            padding-left: 10px;
+            Text {
+                font-size: 13px;
+                text: "BOM:";
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                min-width: 55px;
+            }
+
+            FileDropField {
+                path: root.bom-path;
+                placeholder: "Carga un archivo BOM o arrástralo aquí...";
+                dropped(event) => { root.bom-dropped(event); }
+            }
+
+            Button {
+                text: "Cargar BOM";
+                clicked => { root.request-bom(); }
+            }
+        }
+
+        HorizontalBox {
+            padding-right: 20px;
+            padding-left: 10px;
+            Text {
+                font-size: 13px;
+                text: "NEXIM:";
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                min-width: 55px;
+            }
+
+            FileDropField {
+                path: root.nexim-path;
+                placeholder: "Carga un archivo NEXIM o arrástralo aquí...";
+                dropped(event) => { root.nexim-dropped(event); }
+            }
+
+            Button {
+                text: "Cargar Nexim";
+                clicked => { root.request-nexim(); }
+            }
+        }
+
+        // ── Zona de resultado ─────────────────────────────────────────────
+        if root.result-state == "loading": Rectangle {
+            height: 80px;
+            background: #e3f2fd;
+            border-radius: 4px;
+            Text {
+                text: "Comparando... por favor espera.";
+                color: #1976d2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalBox {
+            width: 100%;
+            height: 50px;
+            alignment: space-around;
+            Button {
+                width: 280px;
+                text: "Comparar";
+                clicked => { root.run-comparacion(); }
+            }
+
+            Button {
+                width: 180px;
+                text: "Reiniciar";
+                clicked => { root.reset(); }
+            }
+        }
+    }
+}

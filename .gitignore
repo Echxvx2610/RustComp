@@ -1,0 +1,9 @@
+/target
+/core/target
+/rust_comp_gui/target
+# Código de referencia Python (contiene binarios grandes, solo es referencia local)
+/core/base_python/
+**/*.rs.bk
+.idea/
+.vscode/
+*.swp
