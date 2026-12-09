@@ -1,6 +1,9 @@
 name: Compilar ejecutable para Windows
 
 on:
+  push:
+    branches:
+      - feat/slint-kit-ui
   workflow_dispatch:
 
 permissions:
