@@ -1,3 +1,4 @@
+import { Palette } from "components/palette.slint";
 import { CustomTab } from "components/custom-tab.slint";
 import { CustomDialog } from "components/custom-dialog.slint";
 import { FlexaView } from "views/flexa-view.slint";
@@ -6,13 +7,14 @@ import { BomView } from "views/bom-view.slint";
 
 export component AppWindow inherits Window {
     title: "Comparador PCBA";
-    icon: @image-url("ico.png");
-    width: 700px;
-    height: 400px;
-    background: #d1d1d1;
+    preferred-width: 900px;
+    min-width: 760px;
+    preferred-height: 570px;
+    min-height: 540px;
+    background: Palette.canvas;
 
     // ── Estado de navegación ──────────────────────────────────────────────
-    property <int> active-tab: 0;
+    in-out property <int> active-tab: 0;
 
     // ── Estado del tab Flexa (las propiedades viven aquí, no en el if) ────
     in-out property <string> flexa-bom-path: "";
@@ -20,12 +22,25 @@ export component AppWindow inherits Window {
     in-out property <string> flexa-status: "";
     in-out property <string> flexa-result-state: "none";
 
+    // ── Estado del tab Nexim (las propiedades viven aquí, no en el if) ────
+    in-out property <string> nexim-bom-path: "";
+    in-out property <string> nexim-plmt-path: "";
+    in-out property <string> nexim-status: "";
+    in-out property <string> nexim-result-state: "none";
+
+    // ── Estado del tab Bom (las propiedades viven aquí, no en el if) ──────
+    in-out property <string> bom-old-path: "";
+    in-out property <string> bom-new-path: "";
+    in-out property <string> bom-status: "";
+    in-out property <string> bom-result-state: "none";
+
     // ── Estado del Dialog global ──────────────────────────────────────────
     in-out property <bool> dialog-visible: false;
     in-out property <string> dialog-title: "";
     in-out property <string> dialog-message: "";
     in-out property <string> dialog-type: "info"; // "info", "success", "error", "warning"
     in-out property <bool> dialog-show-cancel: false;
+    in property <[[StandardListViewItem]]> dialog-rows;
 
     // Callbacks del dialog
     callback dialog-accepted();
@@ -34,10 +49,20 @@ export component AppWindow inherits Window {
     // ── Callbacks expuestos a Rust ─────────────────────────────────────────
     callback flexa-request-bom();
     callback flexa-request-plmt();
-    callback flexa-bom-dropped(url: DropEvent);
-    callback flexa-plmt-dropped(url: DropEvent);
     callback flexa-run-comparacion();
     callback flexa-reset();
+
+    callback nexim-request-bom();
+    callback nexim-request-plmt();
+    callback nexim-run-comparacion();
+    callback nexim-reset();
+
+    callback bom-request-bom-old();
+    callback bom-request-bom-new();
+    callback bom-run-comparacion();
+    callback bom-reset();
+
+    callback swap-files();
 
     // ── Menú ──────────────────────────────────────────────────────────────
     MenuBar {
@@ -60,10 +85,14 @@ export component AppWindow inherits Window {
             title: @tr("Herramientas");
             MenuItem {
                 title: @tr("Ensamble supercargado");
+                activated => {tools-supercharged-assembly()}
+                shortcut: @keys(Control + S);
             }
 
             MenuItem {
                 title: @tr("Ensamble a una maquina");
+                activated => {tools-machine-assembly()}
+                shortcut: @keys(Control + O);
             }
         }
 
@@ -71,6 +100,7 @@ export component AppWindow inherits Window {
             title: @tr("Actividad");
             MenuItem {
                 title: @tr("Ver registros");
+                activated => {activity-view-logs()}
             }
         }
     }
@@ -92,36 +122,57 @@ export component AppWindow inherits Window {
         dialog-visible = true;
     }
     callback tools-supercharged-assembly();
+    tools-supercharged-assembly => {
+        dialog-title = "Función en desarrollo";
+        dialog-message = "Esta función todavía se encuentra en desarrollo.";
+        dialog-type = "info";
+        dialog-show-cancel = false;
+        dialog-visible = true;
+    }
     callback tools-machine-assembly();
+    tools-machine-assembly => {
+        dialog-title = "Función en desarrollo";
+        dialog-message = "Esta función todavía se encuentra en desarrollo.";
+        dialog-type = "info";
+        dialog-show-cancel = false;
+        dialog-visible = true;
+    }
     callback activity-view-logs();
+    activity-view-logs => {
+        dialog-title = "Función en desarrollo";
+        dialog-message = "Esta función todavía se encuentra en desarrollo.";
+        dialog-type = "info";
+        dialog-show-cancel = false;
+        dialog-visible = true;
+    }
 
-    VerticalLayout {
-        alignment: start;
-        HorizontalLayout {
-            height: 40px;
-            CustomTab {
-                text: "Flexa";
-                active: root.active-tab == 0;
-                clicked => { root.active-tab = 0; }
-            }
-
-            CustomTab {
-                text: "Nexim";
-                active: root.active-tab == 1;
-                clicked => { root.active-tab = 1; }
-            }
-
-            CustomTab {
-                text: "Bom";
-                active: root.active-tab == 2;
-                clicked => { root.active-tab = 2; }
+    private property <bool> busy: flexa-result-state == "loading" || nexim-result-state == "loading" || bom-result-state == "loading";
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle {
+            width: 184px;
+            horizontal-stretch: 0;
+            background: #eef2f6;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Image { source: @image-url("logo.png"); height: 46px; image-fit: contain; }
+                //Text { text: "RustComp"; font-size: 20px; font-weight: 700; color: Palette.ink; }
+                //Text { text: "Comparador PCBA"; font-size: 12px; color: Palette.muted; }
+                Rectangle { height: 1px; background: Palette.border; }
+                Text { text: "COMPARADORES"; font-size: 11px; color: Palette.muted; }
+                CustomTab { text: "FLEXA"; active: root.active-tab == 0; clicked => { if !root.busy { root.active-tab = 0; } } }
+                CustomTab { text: "NEXIM"; active: root.active-tab == 1; clicked => { if !root.busy { root.active-tab = 1; } } }
+                CustomTab { text: "BOM vs BOM"; active: root.active-tab == 2; clicked => { if !root.busy { root.active-tab = 2; } } }
+                Rectangle { vertical-stretch: 1; }
             }
         }
-
+        Rectangle { width: 1px; background: Palette.border; }
         Rectangle {
-            // Las propiedades se pasan por binding; los callbacks se reenvían
-            // aquí dentro (no desde fuera del bloque if)
+            horizontal-stretch: 1;
             if active-tab == 0: FlexaView {
+                busy: root.busy;
+                swap-files => { root.swap-files(); }
                 bom-path <=> root.flexa-bom-path;
                 plmt-path <=> root.flexa-plmt-path;
                 status-message <=> root.flexa-status;
@@ -129,14 +180,33 @@ export component AppWindow inherits Window {
                 request-bom => { root.flexa-request-bom(); }
                 request-plmt => { root.flexa-request-plmt(); }
                 run-comparacion => { root.flexa-run-comparacion(); }
-                bom-dropped(event) => { root.flexa-bom-dropped(event); }
-                plmt-dropped(event) => { root.flexa-plmt-dropped(event); }
                 reset => { root.flexa-reset(); }
             }
+            if active-tab == 1: NeximView {
+                busy: root.busy;
+                swap-files => { root.swap-files(); }
+                bom-path <=> root.nexim-bom-path;
+                nexim-path <=> root.nexim-plmt-path;
+                status-message <=> root.nexim-status;
+                result-state <=> root.nexim-result-state;
+                request-bom => { root.nexim-request-bom(); }
+                request-nexim => { root.nexim-request-plmt(); }
+                run-comparacion => { root.nexim-run-comparacion(); }
+                reset => { root.nexim-reset(); }
+            }
+            if active-tab == 2: BomView {
+                busy: root.busy;
+                swap-files => { root.swap-files(); }
+                bom-old-path <=> root.bom-old-path;
+                bom-new-path <=> root.bom-new-path;
+                status-message <=> root.bom-status;
+                result-state <=> root.bom-result-state;
+                request-bom-old => { root.bom-request-bom-old(); }
+                request-bom-new => { root.bom-request-bom-new(); }
+                run-comparacion => { root.bom-run-comparacion(); }
+                reset => { root.bom-reset(); }
+            }
         }
-
-        if active-tab == 1: NeximView { }
-        if active-tab == 2: BomView { }
     }
 
     if root.dialog-visible: CustomDialog {
@@ -144,6 +214,7 @@ export component AppWindow inherits Window {
         message: root.dialog-message;
         dialog-type: root.dialog-type;
         show-cancel: root.dialog-show-cancel;
+        rows: root.dialog-rows;
         accepted => {
             root.dialog-visible = false;
             root.dialog-accepted();

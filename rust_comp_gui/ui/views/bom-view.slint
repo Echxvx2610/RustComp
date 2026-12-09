@@ -1,8 +1,8 @@
-import { Button, HorizontalBox, LineEdit } from "std-widgets.slint";
-import { FileDropField } from "../components/file-dropped.slint";
+import { ComparisonForm } from "../components/comparison-form.slint";
 
 export component BomView inherits Rectangle {
-    background: #e9e9e9;
+    in property <bool> busy: false;
+    callback swap-files();
 
     // ── Propiedades de estado ──────────────────────────────────────────────
     in-out property <string> bom-old-path: "";
@@ -15,99 +15,22 @@ export component BomView inherits Rectangle {
     callback request-bom-old();
     callback request-bom-new();
     callback run-comparacion();
-    callback bom-old-dropped(event: DropEvent);
-    callback bom-new-dropped(event: DropEvent);
     callback reset();
 
-    VerticalLayout {
-        spacing: 20px;
-        // Logo
-        HorizontalLayout {
-            padding-left: 30px;
-            padding-top: 10px;
-            padding-bottom: 10px;
-            Image {
-                width: 28%;
-                height: 60px;
-                source: @image-url("../logo.png");
-                image-fit: contain;
-            }
-        }
-
-        HorizontalBox {
-            padding-right: 20px;
-            padding-left: 10px;
-            Text {
-                font-size: 13px;
-                text: "BOM:";
-                vertical-alignment: center;
-                horizontal-alignment: right;
-                min-width: 55px;
-            }
-
-            FileDropField {
-                path: root.bom-old-path;
-                placeholder: "Carga un archivo BOM o arrástralo aquí...";
-                dropped(event) => { root.bom-old-dropped(event); }
-            }
-
-            Button {
-                text: "Cargar BOM Anterior";
-                clicked => { root.request-bom-old(); }
-            }
-        }
-
-        HorizontalBox {
-            padding-right: 20px;
-            padding-left: 10px;
-            Text {
-                font-size: 13px;
-                text: "BOM:";
-                vertical-alignment: center;
-                horizontal-alignment: right;
-                min-width: 55px;
-            }
-
-            FileDropField {
-                path: root.bom-new-path;
-                placeholder: "Carga un archivo BOM o arrástralo aquí...";
-                dropped(event) => { root.bom-new-dropped(event); }
-            }
-
-            Button {
-                text: "Cargar BOM Reciente";
-                clicked => { root.request-bom-new(); }
-            }
-        }
-
-        // ── Zona de resultado ─────────────────────────────────────────────
-        if root.result-state == "loading": Rectangle {
-            height: 80px;
-            background: #e3f2fd;
-            border-radius: 4px;
-            Text {
-                text: "Comparando... por favor espera.";
-                color: #1976d2;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
-
-        HorizontalBox {
-            width: 100%;
-            height: 50px;
-            alignment: space-around;
-            Button {
-                width: 280px;
-                text: "Comparar";
-                clicked => { root.run-comparacion(); }
-            }
-
-            Button {
-                width: 180px;
-                text: "Reiniciar";
-                clicked => { root.reset(); }
-            }
-        }
+    ComparisonForm {
+        swap-files => { root.swap-files(); }
+        heading: "BOM";
+        description: "Compara dos revisiones de la lista de materiales.";
+        first-label: "BOM anterior";
+        second-label: "BOM reciente";
+        first-path: root.bom-old-path;
+        second-path: root.bom-new-path;
+        status-message: root.status-message;
+        result-state: root.result-state;
+        locked: root.busy || root.result-state == "loading";
+        first-request => { root.request-bom-old(); }
+        second-request => { root.request-bom-new(); }
+        run-comparacion => { root.run-comparacion(); }
+        reset => { root.reset(); }
     }
 }

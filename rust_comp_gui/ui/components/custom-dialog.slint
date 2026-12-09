@@ -1,10 +1,13 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView, StandardTableView } from "std-widgets.slint";
+import { KitButton } from "@kit";
+import { Palette } from "palette.slint";
 
 export component CustomDialog inherits Rectangle {
     in property <string> title;
     in property <string> message;
     in property <string> dialog-type: "info"; // "info", "success", "error", "warning"
     in property <bool> show-cancel: false;
+    in property <[[StandardListViewItem]]> rows;
     callback accepted();
     callback rejected();
 
@@ -17,14 +20,14 @@ export component CustomDialog inherits Rectangle {
     }
 
     Rectangle {
-        width: 500px;
-        height: 280px;
+        width: root.dialog-type == "warning" ? min(850px, parent.width - 48px) : 500px;
+        height: root.dialog-type == "warning" ? min(450px, parent.height - 48px) : 280px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
 
-        background: root.dialog-type == "success" ? #2e7d32 :
-                    root.dialog-type == "error" ? #c62828 :
-                    root.dialog-type == "warning" ? #f57f17 : #ffffff;
+        background: Palette.surface;
+        border-width: 1px;
+        border-color: Palette.border;
         border-radius: 8px;
         drop-shadow-blur: 10px;
         drop-shadow-color: #00000080;
@@ -37,15 +40,32 @@ export component CustomDialog inherits Rectangle {
                 text: root.title;
                 font-size: 20px;
                 font-weight: 700;
-                color: root.dialog-type == "info" ? #222222 : #ffffff;
+                color: root.dialog-type == "error" ? #b42318 : (root.dialog-type == "warning" ? #975a16 : (root.dialog-type == "success" ? #16805a : Palette.ink));
             }
 
-            ScrollView {
-                height: 150px;
+            if root.rows.length > 0: Text {
+                text: root.message;
+                color: Palette.muted;
+                wrap: word-wrap;
+            }
+
+            if root.rows.length > 0: StandardTableView {
+                vertical-stretch: 1;
+                columns: [
+                    { title: "Board" }, { title: "Referencia" }, { title: "No. parte" },
+                    { title: "Pos X" }, { title: "Pos Y" }, { title: "Aviso" }
+                ];
+                rows: root.rows;
+            }
+
+            if root.rows.length == 0: ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
                 Text {
+                    width: parent.width;
                     text: root.message;
                     font-size: 14px;
-                    color: root.dialog-type == "info" ? #555555 : #ffffff;
+                    color: Palette.muted;
                     wrap: word-wrap;
                 }
             }
@@ -54,14 +74,14 @@ export component CustomDialog inherits Rectangle {
                 alignment: end;
                 spacing: 10px;
 
-                if root.show-cancel : Button {
+                if root.show-cancel : KitButton {
                     text: "Cancelar";
-                    clicked => { root.rejected(); }
+                    activated => { root.rejected(); }
                 }
 
-                Button {
+                KitButton {
                     text: root.dialog-type == "warning" ? "Continuar" : "Aceptar";
-                    clicked => { root.accepted(); }
+                    activated => { root.accepted(); }
                 }
             }
         }

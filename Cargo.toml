@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["GammingBar",
+members = [
     "core",
     "rust_comp_gui",
 ]

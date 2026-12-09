@@ -1,0 +1,23 @@
+name: Compilar ejecutable para Windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+      - name: Compilar la aplicación
+        run: cargo +stable build --release --locked --target x86_64-pc-windows-msvc -p rust_comp_gui
+      - name: Guardar el ejecutable
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustComp-Windows-x64
+          path: target/x86_64-pc-windows-msvc/release/rust_comp_gui.exe
+          if-no-files-found: error

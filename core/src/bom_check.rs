@@ -156,13 +156,12 @@ fn column_to_series(col: &ExcelColumn) -> Series {
 /// columnas con longitudes distintas).
 pub fn read_excel(path: &str) -> Result<DataFrame, PolarsError> {
     // --- 1. Abrir el workbook y leer la primera hoja ---
-    let mut workbook: Xlsx<_> =
-        open_workbook(path).map_err(|e| PolarsError::IO {
-            error: std::sync::Arc::new(std::io::Error::other(
-                format!("No fue posible abrir el archivo XLSX '{path}': {e}")
-            )),
-            msg: None,
-        })?;
+    let mut workbook: Xlsx<_> = open_workbook(path).map_err(|e| PolarsError::IO {
+        error: std::sync::Arc::new(std::io::Error::other(format!(
+            "No fue posible abrir el archivo XLSX '{path}': {e}"
+        ))),
+        msg: None,
+    })?;
 
     let range = workbook
         .worksheet_range_at(0)
@@ -230,20 +229,20 @@ pub fn read_excel(path: &str) -> Result<DataFrame, PolarsError> {
 /// pueda mostrar advertencias y guardar el CSV.
 pub struct ComparadorResult {
     /// Advertencias a mostrar al usuario antes de continuar.
-    pub advertencias: Vec<String>,
+    pub advertencias: Vec<FilaAdvertencia>,
     /// DataFrame con las diferencias encontradas (puede estar vacío).
     pub diferencias: DataFrame,
 }
 
 /// Guarda un [`DataFrame`] como CSV en la ruta indicada.
 pub fn save_csv(df: &mut DataFrame, csv_path: &str) -> Result<(), PolarsError> {
-    use std::fs::File;
     use polars::prelude::CsvWriter;
     use polars::prelude::SerWriter;
+    use std::fs::File;
     let mut file = File::create(csv_path).map_err(|e| PolarsError::IO {
-        error: std::sync::Arc::new(std::io::Error::other(
-            format!("No se pudo crear el archivo CSV '{csv_path}': {e}")
-        )),
+        error: std::sync::Arc::new(std::io::Error::other(format!(
+            "No se pudo crear el archivo CSV '{csv_path}': {e}"
+        ))),
         msg: None,
     })?;
     CsvWriter::new(&mut file).finish(df)
@@ -260,6 +259,55 @@ pub enum TipoComparacion {
     Bom,
 }
 
+fn assign_vacio() -> Expr {
+    col("Assign")
+        .cast(DataType::String)
+        .str()
+        .strip_chars(lit(NULL))
+        .eq(lit(""))
+        .fill_null(lit(true))
+}
+
+/// Celdas de la tabla de avisos: Board, referencia, número de parte, X, Y y motivo.
+pub type FilaAdvertencia = [String; 6];
+
+fn agregar_aviso(
+    filas: &DataFrame,
+    motivo: &str,
+    advertencias: &mut Vec<FilaAdvertencia>,
+) -> Result<(), PolarsError> {
+    let columnas = ["Board", "Reference", "Part Number", "Pos X", "Pos Y"];
+    for indice in 0..filas.height() {
+        let mut fila = std::array::from_fn(|_| String::new());
+        fila[5] = motivo.into();
+        for (celda, nombre) in fila.iter_mut().zip(columnas) {
+            if let Ok(columna) = filas.column(nombre) {
+                *celda = match columna.get(indice)? {
+                    AnyValue::Null => String::new(),
+                    AnyValue::String(valor) => valor.into(),
+                    valor => valor.to_string(),
+                };
+            }
+        }
+        advertencias.push(fila);
+    }
+    Ok(())
+}
+
+fn advertir_componentes(
+    placement: &DataFrame,
+    advertencias: &mut Vec<FilaAdvertencia>,
+) -> Result<(), PolarsError> {
+    for (condicion, motivo) in [
+        (col("Skip").eq(lit("Yes")), "Skip = Yes"),
+        (assign_vacio(), "Assign vacío"),
+    ] {
+        let filas = placement.clone().lazy().filter(condicion).collect()?;
+        agregar_aviso(&filas, motivo, advertencias)?;
+    }
+    Ok(())
+}
+
 /// Ejecuta la comparación dependiendo del tipo especificado.
 /// Retorna un [`ComparadorResult`] con advertencias y el DataFrame de
 /// diferencias para que la GUI decida cómo presentarlos.
@@ -268,7 +316,23 @@ pub fn comparador_run(
     target_path: &str,
     tipo: TipoComparacion,
 ) -> Result<ComparadorResult, PolarsError> {
-    let mut advertencias: Vec<String> = Vec::new();
+    preparar_comparacion(bom_path, target_path, tipo)?.comparar()
+}
+
+pub struct ComparacionPreparada {
+    bom: DataFrame,
+    target: DataFrame,
+    tipo: TipoComparacion,
+    pub advertencias: Vec<FilaAdvertencia>,
+}
+
+/// Lee los archivos y reúne los avisos antes de cruzar sus referencias.
+pub fn preparar_comparacion(
+    bom_path: &str,
+    target_path: &str,
+    tipo: TipoComparacion,
+) -> Result<ComparacionPreparada, PolarsError> {
+    let mut advertencias = Vec::new();
 
     // =========================================================================
     // 1. BOM (Syteline)
@@ -276,7 +340,7 @@ pub fn comparador_run(
     let bom_split = read_excel(bom_path)?
         .lazy()
         .rename(["Designators "], ["Reference"], true)
-        .rename(["Item"],          ["Part Number"], true)
+        .rename(["Item"], ["Part Number"], true)
         .select([
             col("Level"),
             col("Operation"),
@@ -285,7 +349,8 @@ pub fn comparador_run(
             col("Reference"),
         ])
         .filter(
-            col("Operation").eq(lit(10.0_f64))
+            col("Operation")
+                .eq(lit(10.0_f64))
                 .or(col("Operation").eq(lit(20.0_f64))),
         )
         .filter(col("Level").neq(lit(2.0_f64)))
@@ -295,7 +360,10 @@ pub fn comparador_run(
     let bom_exploded = bom_split
         .explode(
             ["Reference"],
-            ExplodeOptions { empty_as_null: false, keep_nulls: false },
+            ExplodeOptions {
+                empty_as_null: false,
+                keep_nulls: false,
+            },
         )?
         .lazy()
         .filter(col("Reference").str().len_chars().gt(lit(0u32)))
@@ -310,115 +378,25 @@ pub fn comparador_run(
     // =========================================================================
     // 2. TARGET (Flexa, Nexxim, o BOM nuevo)
     // =========================================================================
-    let mut target_df = match tipo {
-        TipoComparacion::Flexa => {
-            let placement_full = read_excel(target_path)?
-                .lazy()
-                .rename(["Ref."], ["Reference"], true)
-                .collect()?;
-
-            // ── Validación: coordenadas (Pos X, Pos Y) repetidas ─────────────────
-            let coords_count = placement_full
-                .clone()
-                .lazy()
-                .group_by([col("Pos X"), col("Pos Y")])
-                .agg([col("Reference").count().alias("_n")])
-                .filter(col("_n").gt(lit(1u32)))
-                .collect()?;
-
-            if coords_count.height() > 0 {
-                let duplicados = placement_full
-                    .clone()
-                    .lazy()
-                    .join(
-                        coords_count.lazy().select([col("Pos X"), col("Pos Y")]),
-                        [col("Pos X"), col("Pos Y")],
-                        [col("Pos X"), col("Pos Y")],
-                        JoinArgs::new(JoinType::Inner),
-                    )
-                    .select([
-                        col("Board"),
-                        col("Part Number"),
-                        col("Reference"),
-                        col("Pos X"),
-                        col("Pos Y"),
-                        col("Assign"),
-                    ])
-                    .sort(["Pos X", "Pos Y"], SortMultipleOptions::default())
-                    .collect()?;
-
-                advertencias.push(format!(
-                    "⚠ Se encontraron {} fila(s) con coordenadas repetidas (Pos X, Pos Y).\n\
-                     Estos componentes pueden estar encimados:\n{duplicados}",
-                    duplicados.height()
-                ));
-            }
-
-            let placement = placement_full
-                .lazy()
-                .select([
-                    col("Board"),
-                    col("Part Number"),
-                    col("Reference"),
-                    col("Skip"),
-                    col("Assign"),
-                ])
-                .collect()?;
-
-            // ── Validación: componentes con Skip = "Yes" ──────────────────────────
-            let skipeados = placement
-                .clone()
-                .lazy()
-                .filter(col("Skip").eq(lit("Yes")))
-                .select([col("Board"), col("Part Number"), col("Reference"), col("Assign")])
-                .collect()?;
-
-            if skipeados.height() > 0 {
-                advertencias.push(format!(
-                    "⚠ Se encontraron {} componente(s) con Skip=Yes:\n{skipeados}",
-                    skipeados.height()
-                ));
-            }
-
-            // ── Validación: componentes sin asignar ───────────────────────────────
-            let sin_asignar = placement
-                .clone()
-                .lazy()
-                .filter(col("Assign").is_null())
-                .select([col("Board"), col("Part Number"), col("Reference"), col("Assign")])
-                .collect()?;
-
-            if sin_asignar.height() > 0 {
-                advertencias.push(format!(
-                    "⚠ Se encontraron {} componente(s) sin asignar (Assign vacío):\n{sin_asignar}",
-                    sin_asignar.height()
-                ));
-            }
-
-            placement
-        }
-        TipoComparacion::Nexxim => {
-            // TODO: Ajustar las columnas y validaciones específicas de Nexxim.
-            // Por ahora, usamos una copia de la lógica de Flexa asumiendo que es similar.
-            let placement_full = read_excel(target_path)?
-                .lazy()
-                // Ajustar si Nexxim usa un nombre diferente para la referencia
-                .rename(["Ref."], ["Reference"], true) 
-                .collect()?;
-
-            let placement = placement_full
-                .lazy()
-                .select([
-                    col("Board"),
-                    col("Part Number"),
-                    col("Reference"),
-                    col("Skip"),
-                    col("Assign"),
-                ])
-                .collect()?;
-            
-            placement
-        }
+    let target_df = match tipo {
+        TipoComparacion::Flexa => read_excel(target_path)?
+            .lazy()
+            .rename(["Ref."], ["Reference"], true)
+            .collect()?,
+        TipoComparacion::Nexxim => read_excel(target_path)?
+            .lazy()
+            .rename(["Ref."], ["Reference"], true)
+            // Como en Python, excluir el prefijo NOT antes de revisar Skip y Assign.
+            .filter(
+                col("Part Number")
+                    .str()
+                    .strip_chars(lit(NULL))
+                    .str()
+                    .starts_with(lit("NOT"))
+                    .fill_null(lit(false))
+                    .not(),
+            )
+            .collect()?,
         TipoComparacion::Bom => {
             // TODO: Lógica para cargar y comparar el segundo BOM
             // Aquí cargamos el segundo archivo de BOM (nuevo)
@@ -433,17 +411,81 @@ pub fn comparador_run(
                     col("Reference"),
                 ])
                 .collect()?;
-            
+
             bom_new
         }
     };
 
-    // =========================================================================
-    // 3. COMPARACIÓN — outer join BOM vs Target
-    // =========================================================================
-    let diferencias = match tipo {
+    let target_df = match tipo {
         TipoComparacion::Flexa | TipoComparacion::Nexxim => {
-            bom_exploded
+            // ── Validación: coordenadas (Pos X, Pos Y) repetidas ─────────────────
+            let coords_count = target_df
+                .clone()
+                .lazy()
+                .group_by([col("Pos X"), col("Pos Y")])
+                .agg([col("Reference").count().alias("_n")])
+                .filter(col("_n").gt(lit(1u32)))
+                .collect()?;
+
+            if coords_count.height() > 0 {
+                let duplicados = target_df
+                    .clone()
+                    .lazy()
+                    .join(
+                        coords_count.lazy().select([col("Pos X"), col("Pos Y")]),
+                        [col("Pos X"), col("Pos Y")],
+                        [col("Pos X"), col("Pos Y")],
+                        JoinArgs::new(JoinType::Inner),
+                    )
+                    .select([
+                        col("Board"),
+                        col("Part Number"),
+                        col("Reference"),
+                        col("Pos X"),
+                        col("Pos Y"),
+                    ])
+                    .sort(["Pos X", "Pos Y"], SortMultipleOptions::default())
+                    .collect()?;
+
+                agregar_aviso(&duplicados, "Posición repetida", &mut advertencias)?;
+            }
+
+            advertir_componentes(&target_df, &mut advertencias)?;
+            target_df
+                .lazy()
+                .select([
+                    col("Board"),
+                    col("Part Number"),
+                    col("Reference"),
+                    col("Skip"),
+                    col("Assign"),
+                ])
+                .collect()?
+        }
+        TipoComparacion::Bom => target_df,
+    };
+
+    Ok(ComparacionPreparada {
+        bom: bom_exploded,
+        target: target_df,
+        tipo,
+        advertencias,
+    })
+}
+
+impl ComparacionPreparada {
+    pub fn comparar(self) -> Result<ComparadorResult, PolarsError> {
+        let Self {
+            bom: bom_exploded,
+            target: target_df,
+            tipo,
+            advertencias,
+        } = self;
+        // =========================================================================
+        // 3. COMPARACIÓN — outer join BOM vs Target
+        // =========================================================================
+        let diferencias = match tipo {
+            TipoComparacion::Flexa | TipoComparacion::Nexxim => bom_exploded
                 .lazy()
                 .join_builder()
                 .with(target_df.lazy())
@@ -459,13 +501,17 @@ pub fn comparador_run(
                     .otherwise(lit("En ambos archivos"))
                     .alias("Comparacion")])
                 .filter(
-                    col("Comparacion").neq(lit("En ambos archivos"))
+                    col("Comparacion")
+                        .neq(lit("En ambos archivos"))
                         .or(col("Skip").eq(lit("Yes")))
                         .or(col("Skip").is_null())
-                        .or(col("Assign").is_null()),
+                        .or(assign_vacio()),
                 )
                 .filter(
-                    col("Part Number").str().starts_with(lit("017-")).not()
+                    col("Part Number")
+                        .str()
+                        .starts_with(lit("017-"))
+                        .not()
                         .and(col("Part Number").str().starts_with(lit("051-")).not())
                         .and(col("Part Number").str().starts_with(lit("140-")).not())
                         .and(col("Part Number").str().starts_with(lit("124-")).not())
@@ -481,35 +527,38 @@ pub fn comparador_run(
                     col("Description"),
                     col("Comparacion"),
                 ])
-                .collect()?
-        }
-        TipoComparacion::Bom => {
-            // TODO: Hacer el join específico para BOM vs BOM
-            todo!( 
-                "Implementación para BOM vs BOM"
-            );
-            bom_exploded
-                .lazy()
-                .join_builder()
-                .with(target_df.lazy())
-                .left_on([col("Part Number"), col("Reference")])
-                .right_on([col("Part Number"), col("Reference")])
-                .how(JoinType::Full)
-                .coalesce(JoinCoalesce::CoalesceColumns)
-                .finish()
-                .with_columns([when(col("Operation").is_null()) // TODO: Ajustar según necesidad
-                    .then(lit("Solo en BOM Nuevo"))
-                    // Como el BOM nuevo tiene 'Operation' y el viejo también,
-                    // hay que manejar bien cuál es null, pero Polars en Full Join 
-                    // fusiona la columna si usamos CoalesceColumns y tienen el mismo nombre.
-                    // Ajustaremos esta lógica después.
-                    .otherwise(lit("En ambos BOMs"))
-                    .alias("Comparacion")])
-                .collect()?
-        }
-    };
+                .collect()?,
+            TipoComparacion::Bom => {
+                // TODO: Hacer el join específico para BOM vs BOM
+                todo!("Implementación para BOM vs BOM");
+                bom_exploded
+                    .lazy()
+                    .join_builder()
+                    .with(target_df.lazy())
+                    .left_on([col("Part Number"), col("Reference")])
+                    .right_on([col("Part Number"), col("Reference")])
+                    .how(JoinType::Full)
+                    .coalesce(JoinCoalesce::CoalesceColumns)
+                    .finish()
+                    .with_columns([
+                        when(col("Operation").is_null()) // TODO: Ajustar según necesidad
+                            .then(lit("Solo en BOM Nuevo"))
+                            // Como el BOM nuevo tiene 'Operation' y el viejo también,
+                            // hay que manejar bien cuál es null, pero Polars en Full Join
+                            // fusiona la columna si usamos CoalesceColumns y tienen el mismo nombre.
+                            // Ajustaremos esta lógica después.
+                            .otherwise(lit("En ambos BOMs"))
+                            .alias("Comparacion"),
+                    ])
+                    .collect()?
+            }
+        };
 
-    Ok(ComparadorResult { advertencias, diferencias })
+        Ok(ComparadorResult {
+            advertencias,
+            diferencias,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -519,13 +568,13 @@ pub fn comparador_run(
 /// Wrapper para la CLI: usa rutas hardcodeadas y muestra el resultado
 /// en consola. Para integraciones usa [`comparador_run`] directamente.
 pub fn comparador() -> Result<(), PolarsError> {
-    let bom_path  = "core/src/data/31945-1A-BOM.xlsx";
+    let bom_path = "core/src/data/31945-1A-BOM.xlsx";
     let plmt_path = "core/src/data/31495-1A-PLMT.xlsx";
 
     let result = comparador_run(bom_path, plmt_path, TipoComparacion::Nexxim)?;
 
     for aviso in &result.advertencias {
-        println!("{aviso}");
+        println!("{}", aviso.join(" | "));
     }
 
     if result.diferencias.height() == 0 {
