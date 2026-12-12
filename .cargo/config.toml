@@ -1,2 +1,0 @@
-[env]
-SLINT_STYLE = { value = "fluent-light", force = true }

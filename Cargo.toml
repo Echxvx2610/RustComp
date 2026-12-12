@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
     "core",
-    "rust_comp_gui",
+    "rust_comp_egui",
 ]
 
 [profile.release]

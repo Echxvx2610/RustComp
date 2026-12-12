@@ -1,6 +1,7 @@
 /target
 /core/target
-/rust_comp_gui/target
+/demo/
+/.rustcomp-local/
 # Código de referencia Python (contiene binarios grandes, solo es referencia local)
 /core/base_python/
 **/*.rs.bk
