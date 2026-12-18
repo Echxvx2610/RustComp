@@ -345,22 +345,7 @@ fn escribir_registro(
 }
 
 fn ruta_local() -> Option<PathBuf> {
-    #[cfg(windows)]
-    let raiz = std::env::var_os("LOCALAPPDATA")
-        .filter(|ruta| !ruta.is_empty())
-        .map(PathBuf::from);
-
-    #[cfg(not(windows))]
-    let raiz = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|ruta| ruta.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .filter(|ruta| !ruta.is_empty())
-                .map(|home| PathBuf::from(home).join(".local/state"))
-        });
-
-    raiz.map(|ruta| ruta.join("RustComp").join("actividad.log"))
+    super::settings::carpeta_datos().map(|ruta| ruta.join("actividad.log"))
 }
 
 #[cfg(windows)]

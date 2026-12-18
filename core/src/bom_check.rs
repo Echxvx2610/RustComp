@@ -463,68 +463,9 @@ pub fn preparar_comparacion(
     // =========================================================================
     // 2. TARGET (Flexa, Nexxim, o BOM nuevo)
     // =========================================================================
-    let target = read_excel(target_path)?
-        .lazy()
-        .rename(["Ref."], ["Reference"], true);
-    let target_df = if tipo == TipoComparacion::Nexxim {
-        // Como en Python, excluir el prefijo NOT antes de revisar Skip y Assign.
-        target.filter(
-            col("Part Number")
-                .str()
-                .strip_chars(lit(NULL))
-                .str()
-                .starts_with(lit("NOT"))
-                .fill_null(lit(false))
-                .not(),
-        )
-    } else {
-        target
-    }
-    .collect()?;
-
-    // ── Validación: coordenadas (Pos X, Pos Y) repetidas ─────────────────
-    let coords_count = target_df
-        .clone()
-        .lazy()
-        .group_by([col("Pos X"), col("Pos Y")])
-        .agg([col("Reference").count().alias("_n")])
-        .filter(col("_n").gt(lit(1u32)))
-        .collect()?;
-
-    if coords_count.height() > 0 {
-        let duplicados = target_df
-            .clone()
-            .lazy()
-            .join(
-                coords_count.lazy().select([col("Pos X"), col("Pos Y")]),
-                [col("Pos X"), col("Pos Y")],
-                [col("Pos X"), col("Pos Y")],
-                JoinArgs::new(JoinType::Inner),
-            )
-            .select([
-                col("Board"),
-                col("Part Number"),
-                col("Reference"),
-                col("Pos X"),
-                col("Pos Y"),
-            ])
-            .sort(["Pos X", "Pos Y"], SortMultipleOptions::default())
-            .collect()?;
-
-        agregar_aviso(&duplicados, "Posición repetida", &mut advertencias)?;
-    }
-
-    advertir_componentes(&target_df, &mut advertencias)?;
-    let target_df = target_df
-        .lazy()
-        .select([
-            col("Board"),
-            col("Part Number"),
-            col("Reference"),
-            col("Skip"),
-            col("Assign"),
-        ])
-        .collect()?;
+    let mut target = read_excel(target_path)?;
+    target.rename("Ref.", "Reference".into())?;
+    let target_df = preparar_placement(target, tipo, &mut advertencias)?;
 
     Ok(ComparacionPreparada {
         bom: bom_exploded,
@@ -532,6 +473,72 @@ pub fn preparar_comparacion(
         tipo,
         advertencias,
     })
+}
+
+fn preparar_placement(
+    placement: DataFrame,
+    tipo: TipoComparacion,
+    advertencias: &mut Vec<FilaAdvertencia>,
+) -> PolarsResult<DataFrame> {
+    // Excluir los marcadores antes de agrupar posiciones o evaluar Skip y Assign.
+    let parte = col("Part Number").str().strip_chars(lit(NULL));
+    let marcador = if tipo == TipoComparacion::Nexxim {
+        // Conservar el filtro histórico de Nexim para el prefijo NOT.
+        parte.clone().str().starts_with(lit("NOT"))
+    } else {
+        lit(false)
+    };
+    let placement = placement
+        .lazy()
+        .filter(
+            marcador
+                .or(parte.str().to_uppercase().eq(lit("NOT IN BOM")))
+                .fill_null(lit(false))
+                .not(),
+        )
+        .collect()?;
+    let posiciones = [col("Pos X"), col("Pos Y")];
+    let repetidas = placement
+        .clone()
+        .lazy()
+        .group_by(posiciones.clone())
+        .agg([col("Reference").count().alias("_n")])
+        .filter(col("_n").gt(lit(1u32)))
+        .select([
+            col("Pos X"),
+            col("Pos Y"),
+            lit(true).alias("Posición repetida"),
+        ]);
+
+    let placement = placement
+        .lazy()
+        .join(
+            repetidas,
+            posiciones.clone(),
+            posiciones,
+            JoinArgs::new(JoinType::Left),
+        )
+        .with_columns([col("Posición repetida").fill_null(lit(false))])
+        .collect()?;
+    let duplicados = placement
+        .clone()
+        .lazy()
+        .filter(col("Posición repetida"))
+        .sort(["Pos X", "Pos Y"], SortMultipleOptions::default())
+        .collect()?;
+    agregar_aviso(&duplicados, "Posición repetida", advertencias)?;
+    advertir_componentes(&placement, advertencias)?;
+
+    placement.select([
+        "Board",
+        "Part Number",
+        "Reference",
+        "Skip",
+        "Assign",
+        "Pos X",
+        "Pos Y",
+        "Posición repetida",
+    ])
 }
 
 impl ComparacionPreparada {
@@ -562,21 +569,24 @@ impl ComparacionPreparada {
                     .otherwise(lit("En ambos archivos"))
                     .alias("Comparacion")])
                 .filter(
-                    col("Comparacion")
-                        .neq(lit("En ambos archivos"))
-                        .or(col("Skip").eq(lit("Yes")))
-                        .or(col("Skip").is_null())
-                        .or(assign_vacio()),
-                )
-                .filter(
-                    col("Part Number")
-                        .str()
-                        .starts_with(lit("017-"))
-                        .not()
-                        .and(col("Part Number").str().starts_with(lit("051-")).not())
-                        .and(col("Part Number").str().starts_with(lit("140-")).not())
-                        .and(col("Part Number").str().starts_with(lit("124-")).not())
-                        .and(col("Part Number").str().starts_with(lit("Part")).not()),
+                    col("Posición repetida")
+                        .fill_null(lit(false))
+                        .or(col("Skip").eq(lit("Yes")).fill_null(lit(false)))
+                        // Un Assign vacío es un aviso solo cuando hay una fila de placement.
+                        .or(col("Posición repetida").is_not_null().and(assign_vacio()))
+                        .or(col("Comparacion")
+                            .neq(lit("En ambos archivos"))
+                            .or(col("Skip").is_null())
+                            .and(
+                                col("Part Number")
+                                    .str()
+                                    .starts_with(lit("017-"))
+                                    .not()
+                                    .and(col("Part Number").str().starts_with(lit("051-")).not())
+                                    .and(col("Part Number").str().starts_with(lit("140-")).not())
+                                    .and(col("Part Number").str().starts_with(lit("124-")).not())
+                                    .and(col("Part Number").str().starts_with(lit("Part")).not()),
+                            )),
                 )
                 .select([
                     col("Operation"),
@@ -587,6 +597,9 @@ impl ComparacionPreparada {
                     col("Assign"),
                     col("Description"),
                     col("Comparacion"),
+                    col("Pos X"),
+                    col("Pos Y"),
+                    col("Posición repetida"),
                 ])
                 .collect()?,
             TipoComparacion::Bom => diferencias_entre_boms(bom_exploded, target_df)?,
@@ -628,6 +641,64 @@ pub fn comparador() -> Result<(), PolarsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conserva_en_el_informe_las_advertencias_de_componentes_que_coinciden() -> PolarsResult<()> {
+        let referencias = ["Q6", "Q7", "U2", "U17", "Limpio"];
+        let partes = [
+            "015-0050-07",
+            "015-0012-08",
+            "014-23816-00",
+            "014-0007-21",
+            "014-12345-00",
+        ];
+        let bom = df!(
+            "Reference" => referencias,
+            "Part Number" => partes,
+            "Operation" => [10; 5],
+            "Description" => ["Componente"; 5],
+        )?;
+        let placement = df!(
+            "Reference" => ["Q6", "Q7", "U2", "U17", "Limpio", "Marcador"],
+            "Part Number" => [partes[0], partes[1], partes[2], partes[3], partes[4], " not in bom "],
+            "Board" => [2; 6],
+            "Skip" => ["No", "No", "Yes", "No", "No", "Yes"],
+            "Assign" => [Some("A"), Some("A"), Some("A"), None, Some("A"), None],
+            "Pos X" => [-63.279, -63.279, -73.039, -54.821, 1.0, 1.0],
+            "Pos Y" => [56.642, 56.642, 80.061, 96.647, 1.0, 1.0],
+        )?;
+        let mut advertencias = Vec::new();
+        let target = preparar_placement(placement, TipoComparacion::Flexa, &mut advertencias)?;
+        let resultado = ComparacionPreparada {
+            bom,
+            target,
+            tipo: TipoComparacion::Flexa,
+            advertencias,
+        }
+        .comparar()?;
+
+        assert_eq!(resultado.advertencias.len(), 4);
+        let informe = resultado
+            .diferencias
+            .sort(["Reference"], SortMultipleOptions::default())?;
+        let refs: Vec<_> = informe
+            .column("Reference")?
+            .str()?
+            .iter()
+            .flatten()
+            .collect();
+        assert_eq!(refs, ["Q6", "Q7", "U17", "U2"]);
+        let repetidas: Vec<_> = informe
+            .column("Posición repetida")?
+            .bool()?
+            .iter()
+            .flatten()
+            .collect();
+        assert_eq!(repetidas, [true, true, false, false]);
+        assert_eq!(informe.column("Pos X")?.f64()?.get(0), Some(-63.279));
+        assert_eq!(informe.column("Pos Y")?.f64()?.get(1), Some(56.642));
+        Ok(())
+    }
 
     #[test]
     fn compara_revisiones_por_operacion_parte_y_referencia() -> PolarsResult<()> {

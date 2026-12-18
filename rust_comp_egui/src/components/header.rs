@@ -135,26 +135,33 @@ fn acciones(ui: &mut egui::Ui, estado: &mut AppState, iconos: &Iconos) {
             ui.close();
         }
         ui.separator();
+        if ui.button("Configuración…").clicked() {
+            estado.configuracion_abierta = true;
+            ui.close();
+        }
+        ui.separator();
         ui.label(RichText::new("Tema").strong());
         if ui
-            .selectable_label(!estado.tema_manual, "Sistema")
+            .selectable_label(
+                estado.configuracion.tema == egui::ThemePreference::System,
+                "Sistema",
+            )
             .clicked()
         {
-            estado.seguir_tema_del_sistema(ui.ctx());
+            estado.elegir_tema(ui.ctx(), egui::ThemePreference::System);
             ui.close();
         }
         for (tema, etiqueta, icono) in [
-            (egui::Theme::Light, "Claro", &iconos.sol),
-            (egui::Theme::Dark, "Oscuro", &iconos.luna),
+            (egui::ThemePreference::Light, "Claro", &iconos.sol),
+            (egui::ThemePreference::Dark, "Oscuro", &iconos.luna),
         ] {
-            let seleccionado = estado.tema_manual && ui.ctx().theme() == tema;
+            let seleccionado = estado.configuracion.tema == tema;
             let imagen = icons::imagen(icono, 16.0, theme::acento(ui));
             let opcion = egui::Button::image_and_text(imagen, etiqueta)
                 .frame(false)
                 .selected(seleccionado);
             if ui.add(opcion).clicked() {
-                estado.tema_manual = true;
-                ui.ctx().set_theme(tema);
+                estado.elegir_tema(ui.ctx(), tema);
                 ui.close();
             }
         }

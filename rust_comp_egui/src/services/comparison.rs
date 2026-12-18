@@ -35,6 +35,8 @@ struct Trabajo<T> {
 struct Pendiente {
     operacion: Operacion,
     rutas: [PathBuf; 2],
+    carpeta_resultados: Option<PathBuf>,
+    abrir_csv: bool,
     preparada: ComparacionPreparada,
 }
 
@@ -131,6 +133,8 @@ impl Comparador {
                 ("rol_2", rol_destino),
             ],
         );
+        let carpeta_resultados = estado.configuracion.carpeta_resultados();
+        let abrir_csv = estado.configuracion.abrir_csv;
         match trabajo(ctx, operacion, move || {
             let preparada =
                 preparar_comparacion(ruta_texto(&rutas[0])?, ruta_texto(&rutas[1])?, tipo)
@@ -138,6 +142,8 @@ impl Comparador {
             Ok(Pendiente {
                 operacion,
                 rutas,
+                carpeta_resultados,
+                abrir_csv,
                 preparada,
             })
         }) {
@@ -201,7 +207,7 @@ impl Comparador {
                         let detalle = if let Some(informe) = &resultado.informe {
                             nombre_csv = nombre_archivo(&informe.ruta);
                             datos.push(("csv", &nombre_csv));
-                            format!("{total} diferencia(s) · CSV guardado")
+                            format!("{total} hallazgo(s) · CSV guardado")
                         } else {
                             "Comparación terminada sin diferencias".to_owned()
                         };
@@ -273,8 +279,9 @@ impl Comparador {
     fn ejecutar(&mut self, ctx: &egui::Context, actividad: &mut Actividad, pendiente: Pendiente) {
         let operacion = pendiente.operacion;
         match trabajo(ctx, operacion, move || {
+            let abrir_csv = pendiente.abrir_csv;
             let mut resultado = comparar_y_exportar(pendiente)?;
-            if let Some(informe) = &mut resultado.informe {
+            if abrir_csv && let Some(informe) = &mut resultado.informe {
                 informe.error_apertura = open::that(&informe.ruta)
                     .err()
                     .map(|error| error.to_string());
@@ -361,19 +368,19 @@ fn ruta_texto(ruta: &Path) -> Result<&str, String> {
     })
 }
 
-fn ruta_informe(tab: Tab, bom: &Path, destino: &Path) -> PathBuf {
-    if tab == Tab::Bom {
-        let nombre = destino.with_extension("csv");
-        return bom.with_file_name(nombre.file_name().unwrap_or_default());
-    }
-    let base = destino
+fn ruta_informe(tab: Tab, base: &Path, destino: &Path) -> Result<PathBuf, String> {
+    let nombre = destino
         .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .replace("-PLMT", "")
-        .replace("_PLMT", "")
-        .replace(" PLMT", "");
-    bom.with_file_name(format!("{base}.csv"))
+        .filter(|nombre| {
+            matches!(
+                Path::new(nombre).components().next(),
+                Some(std::path::Component::Normal(_))
+            )
+        })
+        .ok_or("El archivo de destino no tiene un nombre válido para el informe.")?;
+    let mut csv = nombre.to_os_string();
+    csv.push(".csv");
+    Ok(base.join(tab.titulo()).join(nombre).join(csv))
 }
 
 fn comparar_y_exportar(pendiente: Pendiente) -> Result<Resultado, String> {
@@ -389,11 +396,23 @@ fn comparar_y_exportar(pendiente: Pendiente) -> Result<Resultado, String> {
             informe: None,
         });
     }
-    let [bom, destino] = &pendiente.rutas;
-    let ruta = ruta_informe(pendiente.operacion.tab, bom, destino);
+    let base = pendiente
+        .carpeta_resultados
+        .as_deref()
+        .ok_or("Selecciona una carpeta para los CSV en Configuración.")?;
+    let ruta = ruta_informe(pendiente.operacion.tab, base, &pendiente.rutas[1])?;
+    let carpeta = ruta
+        .parent()
+        .expect("La ruta del informe incluye su carpeta");
+    std::fs::create_dir_all(carpeta).map_err(|error| {
+        format!(
+            "No se pudo crear la carpeta de resultados '{}': {error}",
+            carpeta.display()
+        )
+    })?;
     save_csv(&mut resultado.diferencias, ruta_texto(&ruta)?).map_err(|error| {
         format!(
-            "Se encontraron {diferencias} diferencia(s), pero no se pudo guardar el CSV:\n{error}"
+            "Se encontraron {diferencias} hallazgo(s), pero no se pudo guardar el CSV:\n{error}"
         )
     })?;
     Ok(Resultado {
@@ -411,19 +430,23 @@ impl From<Resultado> for Aviso {
         match resultado.informe {
             Some(informe) => {
                 let mut mensaje = format!(
-                    "Se encontraron {} diferencia(s). El CSV se guardó junto al {}.",
+                    "Se encontraron {} {}. El CSV se guardó en la carpeta de resultados.",
                     resultado.diferencias,
                     if resultado.tab == Tab::Bom {
-                        "BOM anterior"
+                        "diferencia(s)"
                     } else {
-                        "BOM"
-                    }
+                        "hallazgo(s)"
+                    },
                 );
                 if let Some(error) = informe.error_apertura {
                     mensaje.push_str(&format!("\nNo se pudo abrir automáticamente: {error}"));
                 }
                 Self {
-                    titulo: "Diferencias encontradas",
+                    titulo: if resultado.tab == Tab::Bom {
+                        "Diferencias encontradas"
+                    } else {
+                        "Hallazgos de la comparación"
+                    },
                     mensaje,
                     ruta: Some(informe.ruta),
                 }
@@ -447,7 +470,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exporta_las_diferencias_bom_al_directorio_de_la_revision_anterior() {
+    fn conserva_el_nombre_del_placement_en_la_seccion_correspondiente() {
+        let base = Path::new("Resultados");
+        let placement = Path::new("entrada/33326-2B-PLMT-NEX.xlsx");
+        for (tab, seccion) in [(Tab::Flexa, "FLEXA"), (Tab::Nexim, "NEXIM")] {
+            assert_eq!(
+                ruta_informe(tab, base, placement).unwrap(),
+                base.join(seccion)
+                    .join("33326-2B-PLMT-NEX")
+                    .join("33326-2B-PLMT-NEX.csv"),
+            );
+        }
+    }
+
+    #[test]
+    fn exporta_las_diferencias_bom_en_la_carpeta_configurada() {
         let temporal = tempfile::tempdir().unwrap();
         let datos = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/src/data");
         let anterior = temporal.path().join("anterior.xlsx");
@@ -464,12 +501,19 @@ mod tests {
         let resultado = comparar_y_exportar(Pendiente {
             operacion: Actividad::default().operacion(Tab::Bom),
             rutas: [anterior, reciente],
+            carpeta_resultados: Some(temporal.path().join("Resultados")),
+            abrir_csv: false,
             preparada,
         })
         .unwrap();
         assert!(resultado.diferencias > 0);
         let informe = resultado.informe.unwrap();
-        assert_eq!(informe.ruta, temporal.path().join("31945-1A-BOM.csv"));
+        assert_eq!(
+            informe.ruta,
+            temporal
+                .path()
+                .join("Resultados/BOM/31945-1A-BOM/31945-1A-BOM.csv")
+        );
         let csv = std::fs::read_to_string(informe.ruta).unwrap();
         assert!(csv.starts_with("Operation,Part Number,Reference,Comparacion"));
         assert!(csv.contains("Solo en BOM anterior"));
@@ -504,6 +548,8 @@ mod tests {
                 .send(Ok(Pendiente {
                     operacion,
                     rutas,
+                    carpeta_resultados: None,
+                    abrir_csv: false,
                     preparada
                 }))
                 .is_ok()

@@ -9,7 +9,7 @@ cargo run --locked -p rust_comp_egui
 cargo test --locked --workspace
 ```
 
-Selecciona los Excel `.xlsx` desde la pestaña correspondiente. La aplicación asigna los archivos compatibles de forma automática cuando el rol es inequívoco. En **BOM**, asigna las revisiones como anterior y reciente. Cuando un placement tiene advertencias, puedes revisarlas antes de continuar. Si hay diferencias, se genera un CSV junto al BOM.
+Selecciona los Excel `.xlsx` desde la pestaña correspondiente. La aplicación asigna los archivos compatibles de forma automática cuando el rol es inequívoco. En **BOM**, asigna las revisiones como anterior y reciente. Cuando un placement tiene advertencias, puedes revisarlas antes de continuar. Si hay hallazgos, el CSV se guarda en la carpeta base indicada en **Menú → Configuración**, bajo `FLEXA`, `NEXIM` o `BOM` y una subcarpeta con el nombre del placement o del BOM reciente. La carpeta predeterminada es `RustComp/Resultados` dentro de los datos locales de la cuenta.
 
 En Windows y X11 puedes arrastrar archivos a la ventana. Para probar XWayland en una sesión Wayland con XWayland habilitado:
 

@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let icono = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))?;
     let opciones = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([900.0, 620.0])
+            .with_inner_size([900.0, 700.0])
             .with_min_inner_size([720.0, 440.0])
             .with_icon(icono),
         ..Default::default()

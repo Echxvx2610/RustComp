@@ -1,18 +1,35 @@
 #[derive(Default)]
 pub struct AppState {
-    pub tema_manual: bool,
     pub tema_portal: Option<eframe::egui::Theme>,
     pub tab: Tab,
     pub acerca_de_abierto: bool,
+    pub configuracion_abierta: bool,
+    pub configuracion: crate::services::settings::Configuracion,
     pub actividad: crate::services::activity::Actividad,
     pub comparaciones: [ComparisonState; 3],
 }
 
 impl AppState {
-    pub fn seguir_tema_del_sistema(&mut self, ctx: &eframe::egui::Context) {
+    pub fn aplicar_tema(&self, ctx: &eframe::egui::Context) {
         use eframe::egui::ThemePreference;
-        self.tema_manual = false;
-        ctx.set_theme(self.tema_portal.map_or(ThemePreference::System, Into::into));
+        let tema = match self.configuracion.tema {
+            ThemePreference::System => self.tema_portal.map_or(ThemePreference::System, Into::into),
+            tema => tema,
+        };
+        ctx.set_theme(tema);
+    }
+
+    pub fn elegir_tema(
+        &mut self,
+        ctx: &eframe::egui::Context,
+        tema: eframe::egui::ThemePreference,
+    ) {
+        if let Err(error) = self.configuracion.guardar_tema(tema) {
+            self.configuracion.aviso = Some(error);
+            self.configuracion_abierta = true;
+        } else {
+            self.aplicar_tema(ctx);
+        }
     }
 }
 

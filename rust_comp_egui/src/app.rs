@@ -26,12 +26,13 @@ pub struct RustCompApp {
 
 impl RustCompApp {
     pub fn new(contexto: &eframe::CreationContext<'_>) -> Self {
-        let mut estado = AppState {
+        let estado = AppState {
             actividad: Actividad::iniciar(&contexto.egui_ctx),
+            configuracion: crate::services::settings::Configuracion::cargar(),
             ..Default::default()
         };
         theme::configurar(&contexto.egui_ctx);
-        estado.seguir_tema_del_sistema(&contexto.egui_ctx);
+        estado.aplicar_tema(&contexto.egui_ctx);
         let iconos = Iconos::cargar(&contexto.egui_ctx);
         let logo = eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png"))
             .ok()
@@ -68,9 +69,7 @@ impl eframe::App for RustCompApp {
         #[cfg(target_os = "linux")]
         if let Some(tema) = self.tema_portal.try_iter().last() {
             self.estado.tema_portal = Some(tema);
-            if !self.estado.tema_manual {
-                self.estado.seguir_tema_del_sistema(ctx);
-            }
+            self.estado.aplicar_tema(ctx);
         }
 
         egui::TopBottomPanel::top("cabecera")
@@ -87,7 +86,10 @@ impl eframe::App for RustCompApp {
         self.importador.actualizar(&mut self.estado);
         self.comparador.actualizar(ctx, &mut self.estado);
         let soltados = ctx.input_mut(|entrada| std::mem::take(&mut entrada.raw.dropped_files));
-        if !soltados.is_empty() && (self.importador.ocupado() || self.comparador.ocupado()) {
+        let ocupado = self.importador.ocupado()
+            || self.comparador.ocupado()
+            || self.estado.configuracion_abierta;
+        if !soltados.is_empty() && ocupado {
             self.estado.comparaciones[self.estado.tab.indice()]
                 .errores
                 .push(
@@ -117,7 +119,7 @@ impl eframe::App for RustCompApp {
             }
         }
         activity_panel::mostrar(ctx, &self.estado.actividad);
-        let ocupado = self.importador.ocupado() || self.comparador.ocupado();
+        let ocupado = ocupado || self.importador.ocupado();
         let arrastre = self
             .admite_arrastre
             .then(|| !ocupado && ctx.input(|entrada| !entrada.raw.hovered_files.is_empty()));
@@ -219,10 +221,17 @@ impl eframe::App for RustCompApp {
         {
             self.comparador.cerrar_resultado();
         }
+        if self.estado.configuracion_abierta
+            && !self.importador.ocupado()
+            && !self.comparador.ocupado()
+            && crate::views::settings::mostrar(ctx, &mut self.estado)
+        {
+            self.estado.configuracion_abierta = false;
+        }
         if self.estado.acerca_de_abierto {
             let dialogo = egui::Modal::new(egui::Id::new("acerca_de")).show(ctx, |ui| {
                 ui.heading("Acerca de RustComp");
-                ui.label("Herramienta interna, para la revision de programas vs las listas de materiales.");
+                ui.label("Herramienta interna para la revisión de programas contra las listas de materiales.");
                 ui.label(concat!("Versión ", env!("CARGO_PKG_VERSION")));
                 ui.button("Cerrar").clicked()
             });
