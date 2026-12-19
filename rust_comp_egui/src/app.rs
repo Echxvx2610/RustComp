@@ -19,6 +19,7 @@ pub struct RustCompApp {
     iconos: Iconos,
     importador: Importador,
     comparador: Comparador,
+    reportes: crate::views::reports::Reportes,
     admite_arrastre: bool,
     #[cfg(target_os = "linux")]
     tema_portal: std::sync::mpsc::Receiver<egui::Theme>,
@@ -52,6 +53,7 @@ impl RustCompApp {
             iconos,
             importador: Importador::default(),
             comparador: Comparador::default(),
+            reportes: Default::default(),
             admite_arrastre: contexto.window_handle().is_ok_and(|ventana| {
                 matches!(
                     ventana.as_raw(),
@@ -88,7 +90,8 @@ impl eframe::App for RustCompApp {
         let soltados = ctx.input_mut(|entrada| std::mem::take(&mut entrada.raw.dropped_files));
         let ocupado = self.importador.ocupado()
             || self.comparador.ocupado()
-            || self.estado.configuracion_abierta;
+            || self.estado.configuracion_abierta
+            || self.estado.reportes_abiertos;
         if !soltados.is_empty() && ocupado {
             self.estado.comparaciones[self.estado.tab.indice()]
                 .errores
@@ -227,6 +230,13 @@ impl eframe::App for RustCompApp {
             && crate::views::settings::mostrar(ctx, &mut self.estado)
         {
             self.estado.configuracion_abierta = false;
+        }
+        if self.estado.reportes_abiertos
+            && !self.importador.ocupado()
+            && !self.comparador.ocupado()
+            && self.reportes.mostrar(ctx, &mut self.estado)
+        {
+            self.estado.reportes_abiertos = false;
         }
         if self.estado.acerca_de_abierto {
             let dialogo = egui::Modal::new(egui::Id::new("acerca_de")).show(ctx, |ui| {

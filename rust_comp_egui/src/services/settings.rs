@@ -24,6 +24,8 @@ pub struct Configuracion {
     #[serde(rename = "carpeta_resultados")]
     carpeta_base: Option<PathBuf>,
     pub abrir_csv: bool,
+    carpeta_pdf: Option<PathBuf>,
+    plantillas_fuji: Option<PathBuf>,
     #[serde(with = "TemaJson")]
     pub tema: ThemePreference,
     #[serde(skip)]
@@ -35,6 +37,8 @@ impl Default for Configuracion {
         Self {
             carpeta_base: None,
             abrir_csv: true,
+            carpeta_pdf: None,
+            plantillas_fuji: None,
             tema: ThemePreference::System,
             aviso: None,
         }
@@ -133,6 +137,41 @@ impl Configuracion {
             return Err("Selecciona una carpeta existente.".into());
         }
         self.actualizar(|configuracion| configuracion.carpeta_base = Some(carpeta))
+    }
+
+    pub fn carpeta_pdf(&self) -> Option<PathBuf> {
+        self.carpeta_pdf
+            .clone()
+            .or_else(|| carpeta_datos().map(|ruta| ruta.join("Reportes PDF")))
+    }
+
+    pub fn plantillas_fuji(&self) -> Option<PathBuf> {
+        #[cfg(windows)]
+        return self.plantillas_fuji.clone().or_else(|| {
+            let ruta = PathBuf::from(r"C:\FujiFlexa\Client\Report\Definition");
+            ruta.is_dir().then_some(ruta)
+        });
+        #[cfg(not(windows))]
+        self.plantillas_fuji.clone()
+    }
+
+    pub fn guardar_carpeta_pdf(&mut self, carpeta: PathBuf) -> Result<(), String> {
+        if !carpeta.is_absolute() || !carpeta.is_dir() {
+            return Err("Selecciona una carpeta existente.".into());
+        }
+        self.actualizar(|configuracion| configuracion.carpeta_pdf = Some(carpeta))
+    }
+
+    pub fn guardar_plantillas_fuji(&mut self, carpeta: PathBuf) -> Result<(), String> {
+        use super::reports::{CSS, XSL_CABECERA, XSL_TABLA};
+        if !carpeta.is_absolute()
+            || ![CSS, XSL_CABECERA, XSL_TABLA]
+                .iter()
+                .all(|archivo| carpeta.join(archivo).is_file())
+        {
+            return Err("Selecciona la carpeta Definition de Fuji que contiene los dos XSL de Feeder Setup y su CSS.".into());
+        }
+        self.actualizar(|configuracion| configuracion.plantillas_fuji = Some(carpeta))
     }
 
     pub fn guardar_apertura_csv(&mut self, abrir: bool) -> Result<(), String> {

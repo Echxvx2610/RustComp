@@ -110,13 +110,17 @@ fn pestanas(ui: &mut egui::Ui, estado: &mut AppState, anchos: [f32; Tab::TODOS.l
 
 fn acciones(ui: &mut egui::Ui, estado: &mut AppState, iconos: &Iconos) {
     ui.menu_button(RichText::new("···").size(22.0).strong(), |ui| {
-        for (grupo, acciones) in [
-            ("Reportes", &["Guardar Device PDF", "Imprimir Device"][..]),
-            (
-                "Herramientas",
-                &["Ensamble supercargado", "Ensamble a una máquina"][..],
-            ),
-        ] {
+        ui.label(RichText::new("Reportes").strong());
+        if ui.button("Generar Device PDF…").clicked() {
+            estado.reportes_abiertos = true;
+            ui.close();
+        }
+        ui.add_enabled(false, egui::Button::new("Imprimir Device"));
+        ui.separator();
+        for (grupo, acciones) in [(
+            "Herramientas",
+            &["Ensamble supercargado", "Ensamble a una máquina"][..],
+        )] {
             ui.label(RichText::new(grupo).strong());
             for accion in acciones {
                 ui.add_enabled(false, egui::Button::new(*accion));

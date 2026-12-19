@@ -18,35 +18,74 @@ pub fn mostrar(ctx: &egui::Context, estado: &mut AppState) -> bool {
                 }
                 if ui.button("Elegir carpeta…").clicked()
                     && let Some(carpeta) = rfd::FileDialog::new()
-                        .set_title("Carpeta base de los CSV").pick_folder()
+                        .set_title("Carpeta base de los CSV")
+                        .pick_folder()
                     && let Err(error) = configuracion.guardar_carpeta(carpeta)
                 {
                     configuracion.aviso = Some(error);
                 }
                 let mut abrir = configuracion.abrir_csv;
-                if ui.checkbox(&mut abrir, "Abrir el CSV automáticamente después de guardarlo").changed()
+                if ui
+                    .checkbox(
+                        &mut abrir,
+                        "Abrir el CSV automáticamente después de guardarlo",
+                    )
+                    .changed()
                     && let Err(error) = configuracion.guardar_apertura_csv(abrir)
                 {
                     configuracion.aviso = Some(error);
                 }
-                if let Some(aviso) = &configuracion.aviso {
-                    ui.colored_label(ui.visuals().warn_fg_color, aviso);
-                }
                 ui.separator();
                 ui.heading("Apariencia");
                 ui.horizontal_wrapped(|ui| {
-                    if ui.selectable_label(estado.configuracion.tema == egui::ThemePreference::System, "Sistema").clicked() {
+                    if ui
+                        .selectable_label(
+                            estado.configuracion.tema == egui::ThemePreference::System,
+                            "Sistema",
+                        )
+                        .clicked()
+                    {
                         estado.elegir_tema(ctx, egui::ThemePreference::System);
                     }
-                    for (etiqueta, tema) in [("Claro", egui::ThemePreference::Light), ("Oscuro", egui::ThemePreference::Dark)] {
-                        if ui.selectable_label(estado.configuracion.tema == tema, etiqueta).clicked() {
+                    for (etiqueta, tema) in [
+                        ("Claro", egui::ThemePreference::Light),
+                        ("Oscuro", egui::ThemePreference::Dark),
+                    ] {
+                        if ui
+                            .selectable_label(estado.configuracion.tema == tema, etiqueta)
+                            .clicked()
+                        {
                             estado.elegir_tema(ctx, tema);
                         }
                     }
                 });
                 ui.separator();
                 ui.heading("Reportes e impresión");
-                ui.label("Carpeta de reportes PDF e impresora disponibles cuando se integre la generación de reportes.");
+                let configuracion = &mut estado.configuracion;
+                ui.strong("Carpeta de salida PDF");
+                if let Some(ruta) = configuracion.carpeta_pdf() {
+                    ui.label(ruta.display().to_string());
+                }
+                if ui.button("Elegir carpeta de PDF…").clicked()
+                    && let Some(carpeta) = rfd::FileDialog::new().pick_folder()
+                    && let Err(error) = configuracion.guardar_carpeta_pdf(carpeta)
+                {
+                    configuracion.aviso = Some(error);
+                }
+                ui.strong("Plantillas de Feeder Setup de Fuji");
+                if let Some(ruta) = configuracion.plantillas_fuji() {
+                    ui.label(ruta.display().to_string());
+                }
+                if ui.button("Elegir carpeta Definition…").clicked()
+                    && let Some(carpeta) = rfd::FileDialog::new().pick_folder()
+                    && let Err(error) = configuracion.guardar_plantillas_fuji(carpeta)
+                {
+                    configuracion.aviso = Some(error);
+                }
+                ui.label("Selección de impresora pendiente.");
+                if let Some(aviso) = &configuracion.aviso {
+                    ui.colored_label(ui.visuals().warn_fg_color, aviso);
+                }
             });
         ui.separator();
         ui.button("Cerrar").clicked()

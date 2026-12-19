@@ -4,6 +4,7 @@ pub struct AppState {
     pub tab: Tab,
     pub acerca_de_abierto: bool,
     pub configuracion_abierta: bool,
+    pub reportes_abiertos: bool,
     pub configuracion: crate::services::settings::Configuracion,
     pub actividad: crate::services::activity::Actividad,
     pub comparaciones: [ComparisonState; 3],
