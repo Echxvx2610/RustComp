@@ -162,7 +162,7 @@ fn acciones(ui: &mut egui::Ui, estado: &mut AppState, iconos: &Iconos) {
             let seleccionado = estado.configuracion.tema == tema;
             let imagen = icons::imagen(icono, 16.0, theme::acento(ui));
             let opcion = egui::Button::image_and_text(imagen, etiqueta)
-                .frame(false)
+                .frame(seleccionado)
                 .selected(seleccionado);
             if ui.add(opcion).clicked() {
                 estado.elegir_tema(ui.ctx(), tema);

@@ -26,7 +26,7 @@ fn configurar_tema(ctx: &egui::Context, tema: Theme) {
             Color32::from_rgb(26, 34, 46),
             Color32::from_rgb(48, 62, 80),
             Color32::from_rgb(229, 237, 247),
-            Color32::from_rgb(68, 119, 229),
+            Color32::from_rgb(59, 106, 213),
         ),
     };
     visuales.panel_fill = fondo;
@@ -34,6 +34,7 @@ fn configurar_tema(ctx: &egui::Context, tema: Theme) {
     visuales.window_stroke = Stroke::new(1.0_f32, borde);
     visuales.widgets.noninteractive.fg_stroke.color = texto;
     visuales.selection.bg_fill = acento;
+    visuales.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
     visuales.widgets.inactive.bg_fill = superficie;
     visuales.widgets.inactive.weak_bg_fill = superficie;
     visuales.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, borde);
