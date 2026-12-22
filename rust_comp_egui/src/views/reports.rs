@@ -340,6 +340,15 @@ impl Reportes {
         loop {
             match trabajo.try_recv() {
                 Ok(Evento::Archivo(nombre, resultado)) => {
+                    if let Err(error) = &resultado {
+                        estado.actividad.registrar_evento(
+                            None,
+                            Nivel::Error,
+                            "reportes.error",
+                            format!("Error al generar {nombre}"),
+                            &[("detalle", error)],
+                        );
+                    }
                     self.hechos += 1;
                     self.resultados.push((nombre, resultado));
                 }

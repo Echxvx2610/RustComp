@@ -8,6 +8,9 @@ pub struct Iconos {
     pub eliminar: TextureHandle,
     pub luna: TextureHandle,
     pub sol: TextureHandle,
+    pub subir: TextureHandle,
+    pub bajar: TextureHandle,
+    pub cerrar: TextureHandle,
 }
 
 impl Iconos {
@@ -38,6 +41,21 @@ impl Iconos {
                 ctx,
                 "Tema claro",
                 include_bytes!("../../assets/icons/sun.svg"),
+            ),
+            subir: textura(
+                ctx,
+                "Subir",
+                include_bytes!("../../assets/icons/arrow-up.svg"),
+            ),
+            bajar: textura(
+                ctx,
+                "Bajar",
+                include_bytes!("../../assets/icons/arrow-down.svg"),
+            ),
+            cerrar: textura(
+                ctx,
+                "Quitar",
+                include_bytes!("../../assets/icons/close.svg"),
             ),
         }
     }

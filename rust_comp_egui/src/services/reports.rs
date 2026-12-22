@@ -3,8 +3,9 @@ use std::{
     ffi::OsString,
     fmt::Write as _,
     fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
 };
 
 use barcoders::sym::code128::Code128;
@@ -143,47 +144,32 @@ impl Generador {
             ));
         }
 
-        let temporal = self.temporal.path();
-        let html_ruta = temporal.join("reporte.html");
+        // Crear HTML, perfil y PDF temporal en un directorio local por reporte evita
+        // bloqueos de perfil, archivos abiertos por Rust y escritura directa en red o OneDrive.
+        let trabajo = tempfile::Builder::new()
+            .prefix("trabajo-")
+            .tempdir_in(self.temporal.path())
+            .map_err(|error| format!("No se pudo preparar la carpeta temporal: {error}"))?;
+        let html_ruta = trabajo.path().join("reporte.html");
         fs::write(&html_ruta, html)
             .map_err(|error| format!("No se pudo guardar el HTML temporal: {error}"))?;
         let url = url_archivo(&html_ruta)?;
-        // Publicar el PDF solo tras verificar que el navegador produjo un archivo.
-        let pdf_temporal = tempfile::Builder::new()
-            .suffix(".pdf")
-            .tempfile_in(&salida)
-            .map_err(|error| {
-                format!(
-                    "No se pudo preparar el PDF en '{}': {error}",
-                    salida.display()
-                )
-            })?;
+        let perfil = trabajo.path().join("perfil");
+        let pdf_generado = trabajo.path().join("reporte.pdf");
         let resultado = comando(&self.navegador)
             .arg("--headless")
+            .arg("--disable-gpu")
             .arg("--disable-background-networking")
             .arg("--no-first-run")
             .arg("--no-default-browser-check")
             .arg("--no-pdf-header-footer")
-            .arg(parametro_ruta("--user-data-dir=", &temporal.join("perfil")))
-            .arg(parametro_ruta("--print-to-pdf=", pdf_temporal.path()))
+            .arg(parametro_ruta("--user-data-dir=", &perfil))
+            .arg(parametro_ruta("--print-to-pdf=", &pdf_generado))
             .arg(url.as_str())
             .output()
             .map_err(|error| format!("No se pudo ejecutar el navegador: {error}"))?;
-        if !resultado.status.success()
-            || !fs::read(pdf_temporal.path()).is_ok_and(|datos| datos.starts_with(b"%PDF-"))
-        {
-            return Err(format!(
-                "El navegador no generó el PDF: {}",
-                String::from_utf8_lossy(&resultado.stderr).trim()
-            ));
-        }
-        let guardado = if reemplazar {
-            pdf_temporal.persist(&pdf)
-        } else {
-            pdf_temporal.persist_noclobber(&pdf)
-        };
-        guardado
-            .map_err(|error| format!("No se pudo guardar '{}': {}", pdf.display(), error.error))?;
+        let datos = validar_pdf(&self.navegador, &resultado, &pdf_generado)?;
+        publicar_pdf(&salida, &pdf, &datos, reemplazar)?;
         self.generados.insert(pdf.clone());
         Ok(pdf)
     }
@@ -347,13 +333,81 @@ fn url_archivo(ruta: &Path) -> Result<Url, String> {
     })
 }
 
+fn validar_pdf(navegador: &Path, resultado: &Output, pdf_ruta: &Path) -> Result<Vec<u8>, String> {
+    let datos = fs::read(pdf_ruta);
+    if resultado.status.success() {
+        match datos {
+            Ok(bytes) if bytes.starts_with(b"%PDF-") => return Ok(bytes),
+            datos => return Err(error_navegador(navegador, resultado, &datos)),
+        }
+    }
+    Err(error_navegador(navegador, resultado, &datos))
+}
+
+fn error_navegador(
+    navegador: &Path,
+    resultado: &Output,
+    datos: &std::io::Result<Vec<u8>>,
+) -> String {
+    let nombre = navegador.file_name().map_or_else(
+        || navegador.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let mut detalles = vec![format!("navegador: {nombre}")];
+    if !resultado.status.success() {
+        detalles.push(format!("estado: {}", resultado.status));
+    }
+    match datos {
+        Ok(bytes) if bytes.is_empty() => detalles.push("archivo temporal vacío".into()),
+        Ok(bytes) if !bytes.starts_with(b"%PDF-") => {
+            detalles.push(format!("encabezado PDF inválido ({} bytes)", bytes.len()))
+        }
+        Ok(_) => {}
+        Err(error) => detalles.push(format!("no se pudo leer el PDF temporal: {error}")),
+    }
+    let stderr = String::from_utf8_lossy(&resultado.stderr);
+    let stderr = stderr.trim();
+    if !stderr.is_empty() {
+        detalles.push(format!("stderr: {stderr}"));
+    } else {
+        let stdout = String::from_utf8_lossy(&resultado.stdout);
+        let stdout = stdout.trim();
+        if !stdout.is_empty() {
+            detalles.push(format!("stdout: {stdout}"));
+        }
+    }
+    format!("El navegador no generó el PDF ({})", detalles.join(" · "))
+}
+
+fn publicar_pdf(salida: &Path, pdf: &Path, datos: &[u8], reemplazar: bool) -> Result<(), String> {
+    let mut pdf_temporal = tempfile::Builder::new()
+        .suffix(".pdf")
+        .tempfile_in(salida)
+        .map_err(|error| {
+            format!(
+                "No se pudo preparar el PDF en '{}': {error}",
+                salida.display()
+            )
+        })?;
+    pdf_temporal
+        .write_all(datos)
+        .map_err(|error| format!("No se pudo escribir '{}': {error}", pdf.display()))?;
+    let guardado = if reemplazar {
+        pdf_temporal.persist(pdf)
+    } else {
+        pdf_temporal.persist_noclobber(pdf)
+    };
+    guardado.map_err(|error| format!("No se pudo guardar '{}': {}", pdf.display(), error.error))?;
+    Ok(())
+}
+
 fn parametro_ruta(prefijo: &str, ruta: &Path) -> OsString {
     let mut valor = OsString::from(prefijo);
     valor.push(ruta);
     valor
 }
 
-fn comando(programa: impl AsRef<std::ffi::OsStr>) -> Command {
+pub(super) fn comando(programa: impl AsRef<std::ffi::OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut comando = Command::new(programa);
     #[cfg(windows)]
@@ -407,11 +461,12 @@ fn navegador() -> Result<PathBuf, String> {
     {
         for variable in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
             if let Some(raiz) = std::env::var_os(variable) {
-                for ruta in [
-                    "Microsoft/Edge/Application/msedge.exe",
-                    "Google/Chrome/Application/chrome.exe",
+                for partes in [
+                    ["Microsoft", "Edge", "Application", "msedge.exe"],
+                    ["Google", "Chrome", "Application", "chrome.exe"],
                 ] {
-                    let candidato = Path::new(&raiz).join(ruta);
+                    let mut candidato = PathBuf::from(&raiz);
+                    candidato.extend(partes);
                     if candidato.is_file() {
                         return Ok(candidato);
                     }
@@ -473,6 +528,69 @@ mod tests {
                     .ends_with(format!("CP1_FeederReportUnit_{}.xml", par.lado))
             );
         }
+    }
+
+    #[test]
+    fn valida_pdf_y_reporta_diagnostico_cuando_falla() {
+        let estado = |exito: bool| {
+            #[cfg(windows)]
+            let mut cmd = {
+                let mut cmd = Command::new("cmd");
+                cmd.args(["/C", if exito { "exit 0" } else { "exit 1" }]);
+                cmd
+            };
+            #[cfg(not(windows))]
+            let mut cmd = Command::new(if exito { "true" } else { "false" });
+            cmd.status().unwrap()
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("reporte.pdf");
+        let navegador = Path::new("msedge.exe");
+        let salida_ok = Output {
+            status: estado(true),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        };
+
+        let err_faltante = validar_pdf(navegador, &salida_ok, &pdf).unwrap_err();
+        assert!(err_faltante.contains("msedge.exe"));
+        assert!(err_faltante.contains("no se pudo leer el PDF temporal"));
+
+        fs::write(&pdf, b"").unwrap();
+        let err_vacio = validar_pdf(navegador, &salida_ok, &pdf).unwrap_err();
+        assert!(err_vacio.contains("archivo temporal vacío"));
+
+        fs::write(&pdf, b"no-es-pdf").unwrap();
+        let err_invalido = validar_pdf(navegador, &salida_ok, &pdf).unwrap_err();
+        assert!(err_invalido.contains("encabezado PDF inválido (9 bytes)"));
+
+        let salida_error = Output {
+            status: estado(false),
+            stdout: b"detalle stdout".to_vec(),
+            stderr: Vec::new(),
+        };
+        let err_estado = validar_pdf(navegador, &salida_error, &pdf).unwrap_err();
+        assert!(err_estado.contains("estado:"));
+        assert!(err_estado.contains("stdout: detalle stdout"));
+
+        fs::write(&pdf, b"%PDF-1.7\ncontenido").unwrap();
+        let bytes = validar_pdf(navegador, &salida_ok, &pdf).unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+    }
+
+    #[test]
+    fn publica_pdf_respetando_reemplazo() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("salida.pdf");
+        publicar_pdf(dir.path(), &pdf, b"%PDF-1.7-uno", false).unwrap();
+        assert_eq!(fs::read(&pdf).unwrap(), b"%PDF-1.7-uno");
+
+        assert!(publicar_pdf(dir.path(), &pdf, b"%PDF-1.7-dos", false).is_err());
+        assert_eq!(fs::read(&pdf).unwrap(), b"%PDF-1.7-uno");
+
+        publicar_pdf(dir.path(), &pdf, b"%PDF-1.7-dos", true).unwrap();
+        assert_eq!(fs::read(&pdf).unwrap(), b"%PDF-1.7-dos");
     }
 
     #[test]

@@ -115,7 +115,10 @@ fn acciones(ui: &mut egui::Ui, estado: &mut AppState, iconos: &Iconos) {
             estado.reportes_abiertos = true;
             ui.close();
         }
-        ui.add_enabled(false, egui::Button::new("Imprimir Device"));
+        if ui.button("Imprimir Device…").clicked() {
+            estado.impresion_abierta = true;
+            ui.close();
+        }
         ui.separator();
         for (grupo, acciones) in [(
             "Herramientas",

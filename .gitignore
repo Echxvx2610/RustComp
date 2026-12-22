@@ -4,9 +4,14 @@
 /.rustcomp-local/
 # Código de referencia Python (contiene binarios grandes, solo es referencia local)
 /core/base_python/
+# Archivos excel de prueba
+/core/src/data/
 **/*.rs.bk
 .idea/
 .vscode/
 *.swp
 __pycache__/
 .enjambre/
+
+# Skills locales importadas desde la biblioteca personal
+/.agent-skills/

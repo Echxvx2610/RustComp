@@ -26,6 +26,7 @@ pub struct Configuracion {
     pub abrir_csv: bool,
     carpeta_pdf: Option<PathBuf>,
     plantillas_fuji: Option<PathBuf>,
+    impresora_predeterminada: Option<String>,
     #[serde(with = "TemaJson")]
     pub tema: ThemePreference,
     #[serde(skip)]
@@ -39,6 +40,7 @@ impl Default for Configuracion {
             abrir_csv: true,
             carpeta_pdf: None,
             plantillas_fuji: None,
+            impresora_predeterminada: None,
             tema: ThemePreference::System,
             aviso: None,
         }
@@ -174,6 +176,20 @@ impl Configuracion {
         self.actualizar(|configuracion| configuracion.plantillas_fuji = Some(carpeta))
     }
 
+    pub fn impresora_predeterminada(&self) -> Option<&str> {
+        self.impresora_predeterminada.as_deref()
+    }
+
+    pub fn guardar_impresora_predeterminada(
+        &mut self,
+        impresora: Option<String>,
+    ) -> Result<(), String> {
+        let impresora = impresora
+            .map(|nombre| nombre.trim().to_owned())
+            .filter(|nombre| !nombre.is_empty());
+        self.actualizar(|configuracion| configuracion.impresora_predeterminada = impresora)
+    }
+
     pub fn guardar_apertura_csv(&mut self, abrir: bool) -> Result<(), String> {
         self.actualizar(|configuracion| configuracion.abrir_csv = abrir)
     }
@@ -252,5 +268,10 @@ mod tests {
         assert_eq!(recuperada.tema, ThemePreference::Light);
         assert_eq!(recuperada.carpeta_resultados().as_deref(), Some(carpeta));
         assert!(!recuperada.abrir_csv);
+        assert_eq!(recuperada.impresora_predeterminada(), None);
+        configuracion.impresora_predeterminada = Some("HP LaserJet".into());
+        configuracion.guardar_en(carpeta).unwrap();
+        let recuperada = Configuracion::cargar_desde(carpeta);
+        assert_eq!(recuperada.impresora_predeterminada(), Some("HP LaserJet"));
     }
 }

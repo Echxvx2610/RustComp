@@ -20,6 +20,8 @@ pub struct RustCompApp {
     importador: Importador,
     comparador: Comparador,
     reportes: crate::views::reports::Reportes,
+    impresion: crate::views::printing::Impresion,
+    impresoras: crate::services::printing::CargadorImpresoras,
     admite_arrastre: bool,
     #[cfg(target_os = "linux")]
     tema_portal: std::sync::mpsc::Receiver<egui::Theme>,
@@ -54,6 +56,8 @@ impl RustCompApp {
             importador: Importador::default(),
             comparador: Comparador::default(),
             reportes: Default::default(),
+            impresion: Default::default(),
+            impresoras: Default::default(),
             admite_arrastre: contexto.window_handle().is_ok_and(|ventana| {
                 matches!(
                     ventana.as_raw(),
@@ -87,11 +91,13 @@ impl eframe::App for RustCompApp {
         self.estado.actividad.actualizar();
         self.importador.actualizar(&mut self.estado);
         self.comparador.actualizar(ctx, &mut self.estado);
+        self.impresoras.actualizar();
         let soltados = ctx.input_mut(|entrada| std::mem::take(&mut entrada.raw.dropped_files));
         let ocupado = self.importador.ocupado()
             || self.comparador.ocupado()
             || self.estado.configuracion_abierta
-            || self.estado.reportes_abiertos;
+            || self.estado.reportes_abiertos
+            || self.estado.impresion_abierta;
         if !soltados.is_empty() && ocupado {
             self.estado.comparaciones[self.estado.tab.indice()]
                 .errores
@@ -227,7 +233,7 @@ impl eframe::App for RustCompApp {
         if self.estado.configuracion_abierta
             && !self.importador.ocupado()
             && !self.comparador.ocupado()
-            && crate::views::settings::mostrar(ctx, &mut self.estado)
+            && crate::views::settings::mostrar(ctx, &mut self.estado, &mut self.impresoras)
         {
             self.estado.configuracion_abierta = false;
         }
@@ -237,6 +243,15 @@ impl eframe::App for RustCompApp {
             && self.reportes.mostrar(ctx, &mut self.estado)
         {
             self.estado.reportes_abiertos = false;
+        }
+        if self.estado.impresion_abierta
+            && !self.importador.ocupado()
+            && !self.comparador.ocupado()
+            && self
+                .impresion
+                .mostrar(ctx, &mut self.estado, &mut self.impresoras, &self.iconos)
+        {
+            self.estado.impresion_abierta = false;
         }
         if self.estado.acerca_de_abierto {
             let dialogo = egui::Modal::new(egui::Id::new("acerca_de")).show(ctx, |ui| {
